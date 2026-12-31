@@ -94,6 +94,8 @@ Changing stable IDs coherently across synthetic inputs must preserve behavior. C
 
 ## Maintain after each change
 
+For skill distribution, install the packed release in a fresh profile and update an existing one. Verify explicit invocation, preservation of the hidden starter files, refusal to replace local edits and independence from other installed skills. Use the [distribution checks](verification.md#verify-skill-distribution).
+
 1. Trace the feature from catalog or settings through save schema, eligibility, proofs, preview, views, inverse operation and distribution. Identify the observable decision. Add an example covering the hardest boundary and a case where a similar action must **not** qualify.
 2. Update the applicable reference, the current matrix and acceptance tests in the same change. If behavior belongs to the common stack, adapt `assets/local` and scripts as well. Keep game mechanics in game-specific modules. A difference that is intentional needs a reason. Do not write aspirations as tested behavior.
 3. Run the oracle, starter generation, relevant game tests, isolated Docker tests and UI flows. Exercise History copies with and without hardware settings and check that retired features cannot grant disclosure. Verify fresh projects cannot clobber an existing destination and the starter contains no personal state. Run `scripts/check_bundle.py` from an unrelated working directory and validate any archive after extraction. Compare source and installed copies if both exist. Keep one canonical directory and mirror it only when authorized. Rebuild shareable archives without secrets or player evidence.

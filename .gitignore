@@ -1,0 +1,5 @@
+/npm/bundle.json
+/node_modules/
+/*.tgz
+__pycache__/
+*.pyc

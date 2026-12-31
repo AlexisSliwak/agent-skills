@@ -1,11 +1,11 @@
 ---
 name: create-game-journey-app
-description: Design, build, adapt or test a local game companion from a title or supplied rules. Use for gameplay guidance, walkthroughs, practice, ongoing play, completion tracking and achievement planning. Derive the model and interface from the game's mechanics and the player's decisions, including unfamiliar rules and mixed modes. Also use for testing or extending the portable game journey skill and its generator.
+description: Use only when the user explicitly selects or names this skill. Design, build, adapt or test a local game companion from a title or supplied rules. Model guidance, progress and planning around player decisions and observed mechanics. Also use for explicit requests to test or extend this skill.
 ---
 
 # Create a game journey app
 
-Choose the workflow from the request.
+Run only when the user invokes `$create-game-journey-app` or explicitly selects this skill. Installation and updates never start a game project. Choose the workflow from the request.
 
 - **New companion.** When invoked with just a title, deliver a researched app, editable source, installable local package and verification report. For a supplied original ruleset, use that material as the authority. Mark gaps and preserve the author's terminology.
 - **Design only.** Follow [the design process](references/design.md) through the pre-build check. Deliver the model, player flows, decisions, probes, uncertainties and verification plan. Leave implementation and deployment for a build request.

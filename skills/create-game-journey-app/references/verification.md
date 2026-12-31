@@ -8,6 +8,12 @@ Where disclosure can vary, run the [spoiler release cases](spoilers.md#working-e
 
 Keep a short matrix with invariant, example, expected outcome, automated test or observation, version and remaining gap. Validate the game data separately from the software. A green test for your assumption cannot establish that the assumption matches the game.
 
+## Verify skill distribution
+
+When working in the collection checkout, run `npm test` from the directory containing the collection’s package manifest. Test the packed npm release with an empty skills directory and again over an older copy. Compare the installed files to this skill, including `assets/local/.gitignore`, the lockfile, executable scripts and binary media. Run the [standalone checks](../scripts/check_bundle.py) against that installation. Keep generated games outside the installed skill.
+
+Confirm that adding another skill leaves the first one in place. A second install of the same release should leave the existing files unchanged. A modified directory, a link, an existing Git checkout or a failed update must preserve the user’s work. Check that `agents/openai.yaml` disables implicit invocation. Installing or updating a skill must never start an app or a background updater.
+
 ## Test generality
 
 For a skill change, test a fresh author's ability to build and verify an unfamiliar game. A green demonstration only covers the behavior it exercises.

@@ -1,0 +1,22 @@
+{
+  "name": "create-game-journey-app",
+  "version": "0.1.0",
+  "description": "Install and update a manually invoked Codex skill for designing and building local game companions.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AlexisSliwak/create-game-journey-app.git"
+  },
+  "keywords": ["codex", "skills", "game-companion", "walkthrough"],
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": {
+    "create-game-journey-app": "npm/cli.mjs"
+  },
+  "files": ["npm/cli.mjs", "npm/content.mjs", "npm/bundle.json"],
+  "scripts": {
+    "prepack": "node npm/build.mjs",
+    "test": "node --test npm/verify.mjs"
+  },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
+}
