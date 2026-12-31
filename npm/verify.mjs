@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { defaultSkill, digest, receipt } from './content.mjs'
+import { digest, receipt } from './content.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const sandbox = mkdtempSync(join(tmpdir(), 'skill release '))
@@ -18,7 +18,8 @@ const npm = process.env.npm_execpath
 const npx = join(dirname(npm), 'npx-cli.js')
 const read = file => readFileSync(file, 'utf8')
 const write = (file, data) => writeFileSync(file, JSON.stringify(data))
-const source = join(repo, 'skills', defaultSkill)
+const gameSkill = 'create-game-journey-app'
+const source = join(repo, 'skills', gameSkill)
 const options = {
   cwd: sandbox,
   encoding: 'utf8',
@@ -39,12 +40,12 @@ const [pack] = JSON.parse(execFileSync(process.execPath, [
 ], { ...options, cwd: repo }))
 const tarball = join(sandbox, pack.filename)
 const npxRun = (...args) => execFileSync(process.execPath,
-  [npx, '--offline', '--yes', '--package', tarball, pkg.name, ...args], options)
+  [npx, '--offline', '--yes', '--package', tarball, 'agent-skills', ...args], options)
 const cli = join(repo, 'npm', 'cli.mjs')
 
 function profile() {
   const dir = mkdtempSync(join(sandbox, 'profile '))
-  const target = join(dir, defaultSkill)
+  const target = join(dir, gameSkill)
   function invoke(args, { entry = cli, before = [], success = true, env, explicit = true } = {}) {
     const flags = explicit ? ['--skills-dir', dir] : []
     const result = spawnSync(process.execPath, [...before, entry, ...args, ...flags], {
@@ -79,12 +80,12 @@ test('real offline npx installs the selected skill, including binary and hidden 
     'README.md', 'npm/bundle.json', 'npm/cli.mjs', 'npm/content.mjs', 'package.json',
   ])
   const skills = join(sandbox, '.agents', 'skills')
-  assert.match(npxRun('list'), new RegExp(defaultSkill))
-  assert.match(npxRun('status'), /installed none/)
+  assert.match(npxRun('list'), new RegExp(gameSkill))
+  assert.match(npxRun('status', gameSkill), /installed none/)
   assert.equal(existsSync(skills), false)
-  assert.match(npxRun(), /Installed/)
-  const target = join(skills, defaultSkill)
-  assert.deepEqual(readdirSync(skills), [defaultSkill])
+  assert.match(npxRun('install', gameSkill), /Installed/)
+  const target = join(skills, gameSkill)
+  assert.deepEqual(readdirSync(skills), [gameSkill])
   const tracked = execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: source, encoding: 'utf8' })
     .split('\0').filter(Boolean).sort()
   const installed = readdirSync(target, { recursive: true })
@@ -95,10 +96,10 @@ test('real offline npx installs the selected skill, including binary and hidden 
   assert.match(read(join(target, 'agents/openai.yaml')), /^policy:\r?\n  allow_implicit_invocation: false\r?$/m)
   if (process.platform !== 'win32') assert.ok(statSync(join(target, 'scripts/create_project.py')).mode & 0o100)
   const before = statSync(join(target, receipt)).mtimeMs
-  assert.match(npxRun('update'), /is current/)
+  assert.match(npxRun('update', gameSkill), /is current/)
   assert.equal(statSync(join(target, receipt)).mtimeMs, before)
   assert.equal(existsSync(join(sandbox, 'package.json')), false)
-  assert.match(npxRun('uninstall'), /Removed/)
+  assert.match(npxRun('uninstall', gameSkill), /Removed/)
   assert.equal(existsSync(target), false)
 })
 
@@ -115,11 +116,52 @@ test('a release can add another skill without installing, updating or removing i
   assert.match(invoke(['list'], f), /other-skill/)
   invoke(['install', 'other-skill'], f)
   assert.ok(!existsSync(target))
-  invoke([], f)
-  invoke(['uninstall'], f)
+  assert.match(invoke([], f), /other-skill/)
+  assert.ok(!existsSync(target))
+  for (const cmd of ['install', 'status', 'update', 'uninstall']) {
+    assert.match(invoke([cmd], { ...f, success: false }), /Choose a skill/)
+  }
+  invoke(['install', gameSkill], f)
+  invoke(['uninstall', gameSkill], f)
   assert.equal(read(join(other, 'SKILL.md')), example['SKILL.md'])
   invoke(['uninstall', 'other-skill'], f)
   assert.deepEqual(readdirSync(dir), [])
+})
+
+test('a collection with one unrelated skill supports shorthand without the game skill', () => {
+  const { dir, invoke } = profile()
+  const f = fixture()
+  const text = 'A standalone skill'
+  f.data.sample = { files: { 'SKILL.md': { text } }, digest: digest({ 'SKILL.md': text }) }
+  for (const name of Object.keys(f.data)) if (name !== 'sample') delete f.data[name]
+  f.save()
+  assert.match(invoke([], f), /Installed sample/)
+  assert.deepEqual(readdirSync(dir), ['sample'])
+  assert.match(invoke(['update'], f), /is current/)
+  invoke(['uninstall'], f)
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+test('migrate the former npm release in place without accepting other owners or local changes', () => {
+  const { target, invoke } = profile()
+  invoke(['install', gameSkill])
+  const path = join(target, receipt)
+  const previous = { ...JSON.parse(read(path)), package: gameSkill, version: '0.1.0' }
+  for (const invalid of [{ package: 'elsewhere' }, { skill: 'elsewhere' }, { version: '9.0.0' }]) {
+    write(path, { ...previous, ...invalid })
+    assert.match(invoke(['update', gameSkill], { success: false }), /Invalid installation record/)
+  }
+  write(path, previous)
+  const extra = join(target, 'my-notes.txt')
+  writeFileSync(extra, 'preserve this')
+  assert.match(invoke(['update', gameSkill], { success: false }), /Local changes/)
+  assert.equal(read(extra), 'preserve this')
+  rmSync(extra)
+  assert.match(invoke(['status', gameSkill]), /installed 0\.1\.0/)
+  assert.deepEqual(JSON.parse(read(path)), previous)
+  assert.match(invoke(['update', gameSkill]), /Updated/)
+  assert.deepEqual(JSON.parse(read(path)), { ...previous, package: pkg.name, version: pkg.version })
+  assert.match(invoke(['update', gameSkill]), /is current/)
 })
 
 test('a newer release replaces stale files, does not downgrade, and refuses corrupted downloads', () => {
@@ -127,28 +169,28 @@ test('a newer release replaces stale files, does not downgrade, and refuses corr
   const f = fixture()
   f.version('0.0.0')
   const old = { 'SKILL.md': 'Old', 'retired.txt': 'No longer used' }
-  f.data[defaultSkill] = {
+  f.data[gameSkill] = {
     files: Object.fromEntries(Object.entries(old).map(([path, text]) => [path, { text }])),
     digest: digest(old),
   }
   f.save()
-  invoke([], f)
-  assert.match(invoke(['update']), /Updated/)
+  invoke(['install', gameSkill], f)
+  assert.match(invoke(['update', gameSkill]), /Updated/)
   assert.equal(existsSync(join(target, 'retired.txt')), false)
   assert.equal(read(join(target, 'SKILL.md')), read(join(source, 'SKILL.md')))
-  assert.match(invoke(['update'], { ...f, success: false }), /newer/)
+  assert.match(invoke(['update', gameSkill], { ...f, success: false }), /newer/)
   f.version('100.0.0')
-  f.data[defaultSkill].files['SKILL.md'].text = 'corrupted'
+  f.data[gameSkill].files['SKILL.md'].text = 'corrupted'
   f.save()
-  assert.match(invoke(['update'], { ...f, success: false }), /Incomplete/)
+  assert.match(invoke(['update', gameSkill], { ...f, success: false }), /Incomplete/)
   assert.equal(read(join(target, 'SKILL.md')), read(join(source, 'SKILL.md')))
-  assert.deepEqual(readdirSync(dir), [defaultSkill])
+  assert.deepEqual(readdirSync(dir), [gameSkill])
 })
 
 test('rejects local edits, unmanaged copies, missing files, links and interrupted operations', () => {
   const { dir, target, invoke } = profile()
   const fail = { success: false }
-  assert.match(invoke(['update'], fail), /Missing installation/)
+  assert.match(invoke(['update', gameSkill], fail), /Missing installation/)
   for (const args of [['wrong'], ['install', '../sibling'], ['install', 'constructor'], ['--bad']]) {
     invoke(args, fail)
   }
@@ -156,29 +198,29 @@ test('rejects local edits, unmanaged copies, missing files, links and interrupte
   mkdirSync(target)
   const note = join(target, 'note')
   writeFileSync(note, 'mine')
-  assert.match(invoke([], fail), /Unrecognized/)
+  assert.match(invoke(['install', gameSkill], fail), /Unrecognized/)
   mkdirSync(join(target, '.git'))
-  assert.match(invoke([], fail), /Git checkout/)
+  assert.match(invoke(['install', gameSkill], fail), /Git checkout/)
   assert.equal(read(note), 'mine')
   const local = join(dir, 'my-copy')
   renameSync(target, local)
   symlinkSync(local, target, 'junction')
-  assert.match(invoke([], fail), /real skill folder/)
+  assert.match(invoke(['install', gameSkill], fail), /real skill folder/)
   rmSync(target)
-  invoke([])
-  const work = join(dir, `.${defaultSkill}.npx-work`)
+  invoke(['install', gameSkill])
+  const work = join(dir, `.${gameSkill}.npx-work`)
   mkdirSync(work)
-  assert.match(invoke(['uninstall'], fail), /interrupted/)
+  assert.match(invoke(['uninstall', gameSkill], fail), /interrupted/)
   assert.ok(existsSync(work))
   rmSync(work, { recursive: true })
   const skill = join(target, 'SKILL.md')
   writeFileSync(skill, 'hand written')
   for (const command of ['install', 'update', 'uninstall']) {
-    assert.match(invoke([command], fail), /Local changes/)
+    assert.match(invoke([command, gameSkill], fail), /Local changes/)
     assert.equal(read(skill), 'hand written')
   }
   rmSync(skill)
-  assert.match(invoke(['update'], fail), /Local changes/)
+  assert.match(invoke(['update', gameSkill], fail), /Local changes/)
   assert.equal(read(join(local, 'note')), 'mine')
 })
 
@@ -187,24 +229,41 @@ test('honors CODEX_HOME and an existing legacy location, refusing ambiguous dest
   const home = join(dir, 'user')
   const env = { HOME: home, USERPROFILE: home, CODEX_HOME: join(dir, 'custom home') }
   const auto = { explicit: false, env }
-  invoke([], auto)
-  const custom = join(env.CODEX_HOME, 'skills', defaultSkill)
+  invoke(['install', gameSkill], auto)
+  const custom = join(env.CODEX_HOME, 'skills', gameSkill)
   assert.ok(existsSync(join(custom, receipt)))
-  const standard = join(home, '.agents', 'skills', defaultSkill)
-  const legacy = join(home, '.codex', 'skills', defaultSkill)
+  const standard = join(home, '.agents', 'skills', gameSkill)
+  const legacy = join(home, '.codex', 'skills', gameSkill)
   mkdirSync(dirname(legacy), { recursive: true })
   renameSync(custom, legacy)
   delete env.CODEX_HOME
-  assert.match(invoke([], auto), /is current/)
+  assert.match(invoke(['install', gameSkill], auto), /is current/)
   mkdirSync(standard, { recursive: true })
-  assert.match(invoke(['update'], { ...auto, success: false }), /Multiple installations/)
-  assert.match(invoke(['status', '--skills-dir', dirname(legacy)], auto), /installed \d+/)
-  invoke(['--skills-dir', 'relative'], { ...auto, success: false })
+  assert.match(invoke(['update', gameSkill], { ...auto, success: false }), /Multiple installations/)
+  assert.match(invoke(['status', gameSkill, '--skills-dir', dirname(legacy)], auto), /installed \d+/)
+  invoke(['install', gameSkill, '--skills-dir', 'relative'], { ...auto, success: false })
+})
+
+if (process.platform === 'win32') test('a temporary Windows lock is retried before replacing the skill', () => {
+  const { dir, invoke } = profile()
+  const fault = join(dir, 'one-lock.cjs')
+  writeFileSync(fault, `
+    const fs = require('node:fs')
+    const rename = fs.renameSync
+    fs.renameSync = () => {
+      fs.renameSync = rename
+      require('node:module').syncBuiltinESMExports()
+      throw Object.assign(Error('brief lock'), { code: 'EPERM' })
+    }
+    require('node:module').syncBuiltinESMExports()
+  `)
+  assert.match(invoke(['install', gameSkill], { before: ['--require', fault] }), /Installed/)
+  assert.match(invoke(['status', gameSkill]), /installed \d+/)
 })
 
 test('a failed final rename restores the previous installation', () => {
   const { dir, target, invoke } = profile()
-  invoke([])
+  invoke(['install', gameSkill])
   const before = read(join(target, receipt))
   const f = fixture()
   f.version('100.0.0')
@@ -213,12 +272,14 @@ test('a failed final rename restores the previous installation', () => {
     const fs = require('node:fs')
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      if (require('node:path').basename(from) === 'next') throw Error('rename failed')
+      if (require('node:path').basename(from) === 'next') {
+        throw Object.assign(Error('rename failed'), { code: 'EPERM' })
+      }
       rename(from, to)
     }
     require('node:module').syncBuiltinESMExports()
   `)
-  assert.match(invoke(['update'], { ...f, before: ['--require', fault], success: false }), /rename failed/)
+  assert.match(invoke(['update', gameSkill], { ...f, before: ['--require', fault], success: false }), /rename failed/)
   assert.equal(read(join(target, receipt)), before)
-  assert.match(invoke(['update']), /is current/)
+  assert.match(invoke(['update', gameSkill]), /is current/)
 })

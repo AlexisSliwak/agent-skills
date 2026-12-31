@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { bytes, defaultSkill, digest, safePath, validName } from './content.mjs'
+import { bytes, digest, safePath, validName } from './content.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -26,7 +26,7 @@ for (const entry of tracked) {
   skills[name].files[path] = file
 }
 
-if (!skills[defaultSkill]) throw new Error('The default skill is missing. Stage skill paths before packing.')
+if (!tracked.length) throw new Error('No skills found. Stage skill paths before packing.')
 for (const [name, skill] of Object.entries(skills)) {
   const { files } = skill
   const frontmatter = files['SKILL.md']?.text?.split(/^---\s*$/m)[1]

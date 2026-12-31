@@ -5,10 +5,11 @@ import {
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { bytes, defaultSkill, digest, receipt, safePath, validName } from './content.mjs'
+import { bytes, digest, receipt, safePath, validName } from './content.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
 const run = `npx ${pkg.name}@latest`
+const formerPackage = 'create-game-journey-app'
 // The standalone, unmodified 219-file release before npm support.
 const legacyDigest = '4b07b4db68f3486912b103392eca15c20f011f2fe77976a25532e57fba3e6a38'
 const info = path => lstatSync(path, { throwIfNoEntry: false })
@@ -54,7 +55,7 @@ function inspect(folder, name) {
   if (info(join(folder, '.git'))) throw new Error(`Git checkout at ${folder}. Keep source checkouts outside installed skills.`)
   const marker = join(folder, receipt)
   const hash = fingerprint(folder)
-  if (!info(marker) && name === defaultSkill && hash === legacyDigest) {
+  if (!info(marker) && name === formerPackage && hash === legacyDigest) {
     return { version: 'legacy', digest: hash }
   }
   const guidance = `Move ${folder} outside the skills directory before reinstalling. Your files were left in place.`
@@ -65,7 +66,10 @@ function inspect(folder, name) {
   } catch {
     throw new Error(`Unreadable installation record. ${guidance}`)
   }
-  if (record?.package !== pkg.name || record.skill !== name || !/^\d+\.\d+\.\d+$/.test(record.version)) {
+  // Only this skill shipped under the old package name.
+  const predecessor = name === formerPackage && record?.package === formerPackage && record.version === '0.1.0'
+  if ((!predecessor && record?.package !== pkg.name) || record.skill !== name ||
+      typeof record.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(record.version)) {
     throw new Error(`Invalid installation record. ${guidance}`)
   }
   if (record.digest !== hash) throw new Error(`Local changes detected. ${guidance}`)
@@ -83,6 +87,19 @@ function extract(next, name, bundle) {
   if (fingerprint(next) !== bundle.digest) throw new Error('Incomplete skill package. Download it again.')
   const record = { package: pkg.name, skill: name, version: pkg.version, digest: bundle.digest }
   writeFileSync(join(next, receipt), JSON.stringify(record) + '\n', { flag: 'wx' })
+}
+
+// Windows can briefly lock a directory just after its files have been written.
+function moveDirectory(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    if (info(to)) throw new Error(`Destination already exists at ${to}.`)
+    try {
+      return renameSync(from, to)
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || attempt >= 5) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * 2 ** attempt)
+    }
+  }
 }
 
 // Stage on the same filesystem. Check the displaced directory before it can be removed.
@@ -103,7 +120,7 @@ function change(target, name, previous, bundle) {
   try {
     if (bundle) extract(next, name, bundle)
     if (previous) {
-      renameSync(target, old)
+      moveDirectory(target, old)
       saved = true
       const moved = inspect(old, name)
       if (moved?.digest !== previous.digest || moved.version !== previous.version) {
@@ -111,14 +128,14 @@ function change(target, name, previous, bundle) {
       }
     }
     if (info(target)) throw new Error(`Another installation appeared at ${target}.`)
-    if (bundle) renameSync(next, target)
+    if (bundle) moveDirectory(next, target)
     complete = true
   } finally {
     if (saved && !complete) {
       if (info(target)) throw new Error(`The original is preserved at ${old}. Review both copies.`)
-      renameSync(old, target)
+      moveDirectory(old, target)
     }
-    rmSync(work, { recursive: true })
+    rmSync(work, { recursive: true, maxRetries: 5 })
   }
 }
 
@@ -135,18 +152,24 @@ function main() {
   if (values.help) return console.log(`${run} [install|update|status|uninstall] [skill] [--skills-dir PATH]
 ${run} list
 
-With no arguments, install or update ${defaultSkill}. Updates run only on request.
+With one bundled skill, its name is optional. With several, run list and choose a skill.
 Use --skills-dir with an absolute parent directory. Status checks local files against this release.
-Select the installed skill explicitly in Codex. No game project starts during installation.`)
+Installation never runs a skill. Select it explicitly in Codex.`)
 
   const skills = JSON.parse(readFileSync(new URL('./bundle.json', import.meta.url)))
-  const [command = 'install', name = defaultSkill] = positionals
-  if (command === 'list' && positionals.length === 1) return console.log(Object.keys(skills).sort().join('\n'))
+  const names = Object.keys(skills).sort()
+  const [command = names.length === 1 ? 'install' : 'list', name] = positionals
+  if (command === 'list' && positionals.length <= 1) return console.log(names.join('\n'))
   if (!['install', 'update', 'status', 'uninstall'].includes(command) || positionals.length > 2) {
     throw new Error(`Unknown command or extra arguments. See ${run} --help.`)
   }
+  if (!name && names.length !== 1) throw new Error(`Choose a skill. Run ${run} list.`)
+  manage(command, name ?? names[0], skills, values['skills-dir'])
+}
+
+function manage(command, name, skills, explicit) {
   if (!validName(name) || !Object.hasOwn(skills, name)) throw new Error(`Unknown skill. Run ${run} list.`)
-  const target = destination(name, values['skills-dir'])
+  const target = destination(name, explicit)
   const current = inspect(target, name)
   const bundle = skills[name]
   if (command === 'status') {

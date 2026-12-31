@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 
-export const defaultSkill = 'create-game-journey-app'
 export const receipt = '.npx-skill.json'
 
 export function validName(name) {

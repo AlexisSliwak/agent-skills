@@ -1,17 +1,17 @@
 {
-  "name": "create-game-journey-app",
-  "version": "0.1.0",
-  "description": "Install and update a manually invoked Codex skill for designing and building local game companions.",
+  "name": "@alexissliwak/agent-skills",
+  "version": "0.2.0",
+  "description": "Install and update individual Codex skills for manual invocation.",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AlexisSliwak/create-game-journey-app.git"
+    "url": "git+https://github.com/AlexisSliwak/agent-skills.git"
   },
-  "keywords": ["codex", "skills", "game-companion", "walkthrough"],
+  "keywords": ["agent-skills", "codex", "skills", "installer"],
   "type": "module",
   "engines": { "node": ">=22" },
   "bin": {
-    "create-game-journey-app": "npm/cli.mjs"
+    "agent-skills": "npm/cli.mjs"
   },
   "files": ["npm/cli.mjs", "npm/content.mjs", "npm/bundle.json"],
   "scripts": {
